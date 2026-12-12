@@ -28,11 +28,12 @@ final class MicPanel extends LinearLayout implements OcarinaMic.Listener {
     private OcarinaMic worker;
     private boolean expanded, inGame, resumed, pendingGrant;
     private int setting = 1;
-    private long songUntil, noteUntil, testUntil, collapseAt;
+    private long songUntil, noteUntil;
 
     MicPanel(MainActivity activity) {
         super(activity);
         owner = activity;
+        setVisibility(GONE);
         setOrientation(VERTICAL);
         setGravity(Gravity.CENTER);
         setWillNotDraw(false);
@@ -103,7 +104,6 @@ final class MicPanel extends LinearLayout implements OcarinaMic.Listener {
 
     private void expand(boolean open) {
         if (!open) stop("Microfone desligado");
-        collapseAt = 0;
         expanded = open;
         for (int i = 1; i < getChildCount(); ++i) getChildAt(i).setVisibility(open ? VISIBLE : GONE);
         title.setText(open ? "◆   Ocarina   ·   recolher   ◆" : "♪  Microfone");
@@ -111,7 +111,7 @@ final class MicPanel extends LinearLayout implements OcarinaMic.Listener {
         ViewGroup.LayoutParams params = getLayoutParams();
         params.width = dp(open ? 286 : 126);
         setLayoutParams(params);
-        if (open && worker == null) status.setText(inGame ? "Ative e toque a melodia" : "Teste livre · equipe a ocarina para jogar");
+        if (open && worker == null) status.setText("Ative e toque a melodia");
         invalidate();
     }
 
@@ -121,17 +121,9 @@ final class MicPanel extends LinearLayout implements OcarinaMic.Listener {
             boolean playing = OcarinaMic.listening() != 0;
             if (playing != inGame) {
                 inGame = playing;
-                if (playing) expand(true);
-                else {
-                    boolean matched = SystemClock.elapsedRealtime() < songUntil && worker != null;
-                    stop(matched ? status.getText().toString() : "Microfone desligado");
-                    if (matched) collapseAt = songUntil;
-                    else expand(false);
-                }
+                expand(playing);
+                setVisibility(playing ? VISIBLE : GONE);
             }
-            if (collapseAt > 0 && SystemClock.elapsedRealtime() >= collapseAt) expand(false);
-            if (!playing && worker != null && SystemClock.elapsedRealtime() >= testUntil)
-                stop("Teste encerrado · toque para repetir");
             postDelayed(this, 100);
         }
     };
@@ -139,7 +131,7 @@ final class MicPanel extends LinearLayout implements OcarinaMic.Listener {
     void resumePanel() {
         resumed = true;
         removeCallbacks(poll);
-        post(poll);
+        poll.run();
         if (pendingGrant) permissionResult(true);
     }
 
@@ -150,8 +142,7 @@ final class MicPanel extends LinearLayout implements OcarinaMic.Listener {
     }
 
     private void requestStart() {
-        if (!resumed || !expanded) return;
-        collapseAt = 0;
+        if (!resumed || !expanded || !inGame || OcarinaMic.listening() == 0) return;
         if (owner.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             owner.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQUEST);
         } else permissionResult(true);
@@ -160,9 +151,7 @@ final class MicPanel extends LinearLayout implements OcarinaMic.Listener {
     void permissionResult(boolean granted) {
         pendingGrant = granted && !resumed;
         if (!granted) { stop("Permita o microfone nas configurações"); return; }
-        if (!expanded || !resumed || worker != null) return;
-        collapseAt = 0;
-        testUntil = SystemClock.elapsedRealtime() + 60000;
+        if (!expanded || !resumed || !inGame || OcarinaMic.listening() == 0 || worker != null) return;
         songUntil = noteUntil = 0;
         worker = new OcarinaMic(this, GAINS[setting]);
         status.setText("Conectando…");
