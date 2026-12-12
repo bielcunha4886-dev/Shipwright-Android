@@ -163,6 +163,18 @@ add_compile_definitions(CONTROLLERBUTTONS_T=uint32_t)
 # Sub-projects
 ################################################################################
 add_subdirectory(libultraship ${CMAKE_BINARY_DIR}/libultraship)
+if(ANDROID)
+    # Compile a private copy without changing the pinned submodule.
+    set(context "${CMAKE_CURRENT_SOURCE_DIR}/libultraship/src/Context.cpp")
+    file(READ "${context}" source)
+    if(NOT source MATCHES "/storage/emulated/0/SOH\"")
+        message(FATAL_ERROR "Review Android data paths before building SoH Microfone")
+    endif()
+    string(REPLACE "/storage/emulated/0/SOH\"" "/storage/emulated/0/SOH-Microfone\"" source "${source}")
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/MicContext.cpp" "${source}")
+    set_source_files_properties("${context}" TARGET_DIRECTORY libultraship PROPERTIES HEADER_FILE_ONLY TRUE)
+    target_sources(libultraship PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/MicContext.cpp")
+endif()
 target_compile_options(libultraship PRIVATE "${WARNING_OVERRIDE}")
 add_subdirectory(ZAPDTR/ZAPD ${CMAKE_BINARY_DIR}/ZAPD)
 add_subdirectory(OTRExporter)

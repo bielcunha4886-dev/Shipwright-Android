@@ -42,6 +42,44 @@ public class MainActivity extends SDLActivity{
 
     SharedPreferences preferences;
     private static final CountDownLatch setupLatch = new CountDownLatch(1);
+    private volatile Thread microphone;
+    private boolean askedForAudio;
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (mBrokenLibraries) return;
+        microphone = new Thread(() -> {
+            try {
+                while (Thread.currentThread() == microphone) {
+                    int session = OcarinaMic.listening();
+                    if (session != 0) {
+                        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                            OcarinaMic.capture(session, () -> Thread.currentThread() == microphone);
+                        } else if (!askedForAudio) {
+                            askedForAudio = true;
+                            runOnUiThread(() -> {
+                                if (microphone != null && !isFinishing())
+                                    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 2297);
+                            });
+                        }
+                    }
+                    Thread.sleep(100);
+                }
+            } catch (InterruptedException ignored) {
+                // Activity paused.
+            }
+        }, "OcarinaMic");
+        microphone.start();
+    }
+
+    @Override
+    protected void onPause() {
+        Thread worker = microphone;
+        microphone = null;
+        if (worker != null) worker.interrupt();
+        super.onPause();
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -83,7 +121,7 @@ public class MainActivity extends SDLActivity{
     }
 
     private void deleteOutdatedAssets() {
-        File targetRootFolder = new File(Environment.getExternalStorageDirectory(), "SOH");
+        File targetRootFolder = new File(Environment.getExternalStorageDirectory(), "SOH-Microfone");
 
         File sohFile = new File(targetRootFolder, "soh.otr");
         File ootFile = new File(targetRootFolder, "oot.otr");
@@ -174,7 +212,7 @@ public class MainActivity extends SDLActivity{
     }
 
     public void checkAndSetupFiles() {
-        File targetRootFolder = new File(Environment.getExternalStorageDirectory(), "SOH");
+        File targetRootFolder = new File(Environment.getExternalStorageDirectory(), "SOH-Microfone");
         File assetsFolder = new File(targetRootFolder, "assets");
         File sohOtrFile = new File(targetRootFolder, "soh.otr");
 
@@ -298,7 +336,7 @@ public class MainActivity extends SDLActivity{
             Uri selectedFileUri = data.getData();
             String fileName = "OOT.z64";
 
-            File destinationDirectory = new File(Environment.getExternalStorageDirectory(), "SOH");
+            File destinationDirectory = new File(Environment.getExternalStorageDirectory(), "SOH-Microfone");
             File destinationFile = new File(destinationDirectory, fileName);
 
             if (destinationDirectory != null && selectedFileUri != null) {

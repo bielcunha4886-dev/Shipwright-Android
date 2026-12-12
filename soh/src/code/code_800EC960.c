@@ -2134,10 +2134,24 @@ s32 Audio_OcaMemoryGameGenNote(void) {
 
 // input update?
 void func_800EE6F4(void) {
+#ifdef __ANDROID__
+    extern int MicNote(int enabled, int manual);
+    if (!D_80130F10 || !sOcarinaInpEnabled || sPlaybackState || !D_80130F3C) MicNote(0, 0);
+#endif
     D_8016BA04 = gAudioContext.totalTaskCnt;
     if (D_80130F10 != 0) {
         if (sOcarinaInpEnabled == 1) {
             Audio_GetOcaInput();
+#ifdef __ANDROID__
+            if (!sPlaybackState && D_80130F3C) {
+                int note = MicNote(1, !D_8016BA10 && (sCurOcarinaBtnPress & sOcarinaAllowedBtnMask));
+                if (note >= 0) {
+                    u32 buttons[] = { sOcarinaD4BtnMap, sOcarinaF4BtnMap, sOcarinaA4BtnMap,
+                                      sOcarinaB4BtnMap, sOcarinaD5BtnMap };
+                    sCurOcarinaBtnPress |= buttons[note];
+                }
+            }
+#endif
         }
         if ((sPlaybackState == 0) && (sOcarinaInpEnabled == 1)) {
             func_800ED458(0);

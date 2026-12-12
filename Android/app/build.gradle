@@ -16,7 +16,7 @@ android {
     }
     defaultConfig {
         if (buildAsApplication) {
-            applicationId "com.dishii.soh"
+            applicationId "com.dishii.soh.microfone"
         }
         minSdkVersion 24
         targetSdkVersion 33
