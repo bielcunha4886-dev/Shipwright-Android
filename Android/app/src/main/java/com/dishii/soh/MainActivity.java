@@ -14,7 +14,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.FileOutputStream;
-import java.util.concurrent.CountDownLatch;
+
 
 import android.Manifest;
 import android.content.pm.PackageManager;
@@ -34,14 +34,14 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.widget.ImageView;
 
-import java.util.concurrent.Executors;
+
 import android.app.AlertDialog;
 
 //This class is the main SDLActivity and just sets up a bunch of default files
 public class MainActivity extends SDLActivity{
 
     SharedPreferences preferences;
-    private static final CountDownLatch setupLatch = new CountDownLatch(1);
+    private boolean filesReady, preparing;
     private volatile Thread microphone;
     private boolean askedForAudio;
     @Override
@@ -52,7 +52,6 @@ public class MainActivity extends SDLActivity{
             }
         } else if (requestCode == STORAGE_PERMISSION_REQUEST_CODE) {
             if (hasStoragePermission()) {
-                doVersionCheck();
                 checkAndSetupFiles();
             } else {
                 Toast.makeText(this, "Permissão de arquivos necessária.", Toast.LENGTH_LONG).show();
@@ -106,86 +105,18 @@ public class MainActivity extends SDLActivity{
 
         preferences = getSharedPreferences("com.dishii.soh.prefs",Context.MODE_PRIVATE);
 
-        // Check if storage permissions are granted
-        if (hasStoragePermission()) {
-            doVersionCheck();
-            checkAndSetupFiles();
-        } else {
-            requestStoragePermission();
-        }
-
         super.onCreate(savedInstanceState);
-
+        if (mBrokenLibraries) return;
         setupControllerOverlay();
         attachController();
+        if (hasStoragePermission()) checkAndSetupFiles();
+        else requestStoragePermission();
     }
 
-    public static void waitForSetupFromNative() {
-        try {
-            setupLatch.await();  // Block until setup is complete
-        } catch (InterruptedException e) {
-            e.printStackTrace();
-        }
+    @Override
+    protected boolean readyForNativeMain() {
+        return filesReady;
     }
-
-    private void doVersionCheck(){
-        int currentVersion = BuildConfig.VERSION_CODE;
-        int storedVersion = preferences.getInt("appVersion", 1);
-
-        if (currentVersion > storedVersion) {
-            deleteOutdatedAssets();
-            preferences.edit().putInt("appVersion", currentVersion).apply();
-        }
-    }
-
-    private void deleteOutdatedAssets() {
-        File targetRootFolder = new File(Environment.getExternalStorageDirectory(), "SOH-Microfone");
-
-        File sohFile = new File(targetRootFolder, "soh.otr");
-        File ootFile = new File(targetRootFolder, "oot.otr");
-        File ootMqFile = new File(targetRootFolder, "oot-mq.otr");
-        File assetsFolder = new File(targetRootFolder, "assets");
-
-        deleteIfExists(sohFile);
-        deleteIfExists(ootFile);
-        deleteIfExists(ootMqFile);
-        deleteRecursiveIfExists(assetsFolder);
-    }
-
-    private void deleteIfExists(File file) {
-        if (file.exists()) {
-            if (file.delete()) {
-                Log.i("deleteAssets", "Deleted file: " + file.getAbsolutePath());
-            } else {
-                Log.w("deleteAssets", "Failed to delete file: " + file.getAbsolutePath());
-            }
-        } else {
-            Log.i("deleteAssets", "File not found (skipped): " + file.getAbsolutePath());
-        }
-    }
-
-    private void deleteRecursiveIfExists(File dir) {
-        if (dir.exists()) {
-            deleteRecursive(dir);
-            Log.i("deleteAssets", "Deleted directory: " + dir.getAbsolutePath());
-        } else {
-            Log.i("deleteAssets", "Directory not found (skipped): " + dir.getAbsolutePath());
-        }
-    }
-
-    private void deleteRecursive(File fileOrDirectory) {
-        if (fileOrDirectory.isDirectory()) {
-            File[] children = fileOrDirectory.listFiles();
-            if (children != null) {
-                for (File child : children) {
-                    deleteRecursive(child);
-                }
-            }
-        }
-        fileOrDirectory.delete();
-    }
-
-
 
     // Check if storage permission is granted
     private boolean hasStoragePermission() {
@@ -229,119 +160,38 @@ public class MainActivity extends SDLActivity{
         }
     }
 
-    public void checkAndSetupFiles() {
-        File targetRootFolder = new File(Environment.getExternalStorageDirectory(), "SOH-Microfone");
-        File assetsFolder = new File(targetRootFolder, "assets");
-        File sohOtrFile = new File(targetRootFolder, "soh.otr");
-
-        boolean isMissingAssets = !assetsFolder.exists() || assetsFolder.listFiles() == null || assetsFolder.listFiles().length == 0;
-        boolean isMissingSohOtr = !sohOtrFile.exists();
-
-        if (!targetRootFolder.exists() || isMissingAssets || isMissingSohOtr) {
-            new AlertDialog.Builder(this)
-                    .setTitle("Setup Required")
-                    .setMessage("Some required files are missing. The app will create them (~1 minute). Press OK to begin.")
-                    .setCancelable(false)
-                    .setPositiveButton("OK", (dialog, which) -> {
-                        Executors.newSingleThreadExecutor().execute(() -> {
-                            runOnUiThread(() -> Toast.makeText(this, "Setting up files...", Toast.LENGTH_SHORT).show());
-                            setupFilesInBackground(targetRootFolder);
-                        });
-                    })
-                    .show();
-        } else {
-            // No setup needed, still need to count down
-            setupLatch.countDown();
-        }
+    private void checkAndSetupFiles() {
+        if (preparing || filesReady) return;
+        preparing = true;
+        File root = new File(Environment.getExternalStorageDirectory(), "SOH-Microfone");
+        boolean refresh = preferences.getInt("installedAssets", -1) != BuildConfig.VERSION_CODE
+                || !new File(root, "assets/extractor").isDirectory();
+        if (refresh) Toast.makeText(this, "Preparando arquivos do jogo…", Toast.LENGTH_LONG).show();
+        new Thread(() -> {
+            try {
+                AssetCopyUtil.prepare(getAssets(), root, refresh);
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing() || mSingleton != this) return;
+                    preferences.edit().putInt("installedAssets", BuildConfig.VERSION_CODE).apply();
+                    filesReady = true;
+                    preparing = false;
+                    handleNativeState();
+                });
+            } catch (IOException | RuntimeException error) {
+                Log.e("SoH", "Falha ao preparar arquivos", error);
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    preparing = false;
+                    new AlertDialog.Builder(this)
+                        .setTitle("Não foi possível preparar SOH-Microfone")
+                        .setMessage("Verifique o acesso aos arquivos e o espaço livre.\n" + error.getMessage())
+                        .setPositiveButton("Tentar novamente", (dialog, which) -> checkAndSetupFiles())
+                        .setNegativeButton("Fechar", (dialog, which) -> finish())
+                        .setCancelable(false).show();
+                });
+            }
+        }, "SoH-Setup").start();
     }
-
-
-    private void setupFilesInBackground(File targetRootFolder) {
-
-        File sourceOldRoot = getExternalFilesDir(null);
-        File sourceSavesDir = new File(sourceOldRoot, "Save"); // how to tell if there's anything to migrate
-
-        // === Migration from old Android/data/.../files/ directory ===
-        if (sourceOldRoot != null && sourceSavesDir.isDirectory()) {
-            Log.i("setupFiles", "Migrating old data from: " + sourceOldRoot.getAbsolutePath());
-
-            File[] sourceFiles = sourceOldRoot.listFiles();
-            if (sourceFiles != null) {
-                for (File file : sourceFiles) {
-                    String name = file.getName();
-                    if (name.equals("assets") || name.equals("soh.otr") || name.equals("oot-mq.otr") || name.equals("oot.otr")) {
-                        continue; // Skip these
-                    }
-
-                    File dest = new File(targetRootFolder, name);
-                    try {
-                        if (file.isDirectory()) {
-                            AssetCopyUtil.copyDirectory(file, dest);
-                        } else {
-                            AssetCopyUtil.copyFile(file, dest);
-                        }
-                        Log.i("setupFiles", "Migrated: " + name);
-                    } catch (IOException e) {
-                        Log.e("setupFiles", "Failed to migrate: " + name, e);
-                    }
-                }
-            }
-
-            runOnUiThread(() -> Toast.makeText(this, "Save data migrated", Toast.LENGTH_SHORT).show());
-        }
-
-        // Ensure root folder exists
-        if (!targetRootFolder.exists()) {
-            if (!targetRootFolder.mkdirs()) {
-                Log.e("setupFiles", "Failed to create root folder");
-                runOnUiThread(() -> Toast.makeText(this, "Failed to create folder", Toast.LENGTH_LONG).show());
-                setupLatch.countDown();
-                return;
-            }
-        }
-
-        // Always ensure mods folder exists
-        File targetModsDir = new File(targetRootFolder, "mods");
-        if (!targetModsDir.exists()) {
-            targetModsDir.mkdirs();
-        }
-
-        // Copy assets/ from internal
-        File targetAssetsDir = new File(targetRootFolder, "assets");
-        try {
-            if (!targetAssetsDir.exists()) {
-                targetAssetsDir.mkdirs();
-            }
-            AssetCopyUtil.copyAssetsToExternal(this, "assets", targetAssetsDir.getAbsolutePath());
-            runOnUiThread(() -> Toast.makeText(this, "Assets copied", Toast.LENGTH_SHORT).show());
-        } catch (IOException e) {
-            e.printStackTrace();
-            runOnUiThread(() -> Toast.makeText(this, "Error copying assets", Toast.LENGTH_LONG).show());
-        }
-
-        // Copy soh.otr from internal assets
-        File targetOtrFile = new File(targetRootFolder, "soh.otr");
-        try (InputStream in = getAssets().open("soh.otr");
-             OutputStream out = new FileOutputStream(targetOtrFile)) {
-
-            byte[] buffer = new byte[1024];
-            int read;
-            while ((read = in.read(buffer)) != -1) {
-                out.write(buffer, 0, read);
-            }
-
-            runOnUiThread(() -> Toast.makeText(this, "soh.otr copied", Toast.LENGTH_SHORT).show());
-
-        } catch (IOException e) {
-            e.printStackTrace();
-            runOnUiThread(() -> Toast.makeText(this, "Error copying soh.otr", Toast.LENGTH_LONG).show());
-        }
-
-        setupLatch.countDown();
-    }
-
-
-
 
     private native void nativeHandleSelectedFile(String filePath);
 

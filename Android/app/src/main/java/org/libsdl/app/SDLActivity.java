@@ -675,6 +675,8 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
     }
 
     /* Transition to next state */
+    protected boolean readyForNativeMain() { return true; }
+
     public static void handleNativeState() {
 
         if (mNextNativeState == mCurrentNativeState) {
@@ -705,6 +707,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         if (mNextNativeState == NativeState.RESUMED) {
             if (mSurface.mIsSurfaceReady && mHasFocus && mIsResumedCalled) {
                 if (mSDLThread == null) {
+                    if (!mSingleton.readyForNativeMain()) return;
                     // This is the entry point to the C app.
                     // Start up the C app thread and enable sensor input for the first time
                     // FIXME: Why aren't we enabling sensor input at start?
