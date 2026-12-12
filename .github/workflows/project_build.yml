@@ -44,7 +44,7 @@ jobs:
           sdkmanager "platforms;android-31" "build-tools;35.0.0" "ndk;26.0.10792818"
           python3 -m venv "$RUNNER_TEMP/cmake"
           source "$RUNNER_TEMP/cmake/bin/activate"
-          pip install cmake==3.31.5
+          pip install cmake==3.31.6
           export PATH="$(python -c 'import cmake; print(cmake.CMAKE_BIN_DIR)'):$PATH"
           cmake --version
           cd Android
