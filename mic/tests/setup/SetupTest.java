@@ -8,7 +8,10 @@ public class SetupTest {
     public static void main(String[] args) throws IOException {
         File bundled = new File("Android/app/src/main/assets");
         AssetManager assets = new AssetManager(bundled);
-        Path root = Paths.get(args[0], "SOH-Microfone");
+        Path shared = Paths.get(args[0]);
+        Files.writeString(shared.resolve("SOH-Microfone"), "blocked");
+        Files.writeString(shared.resolve("SOH"), "original");
+        Path root = shared.resolve("Android/data/com.dishii.soh.microfone/files");
         Path otr = root.resolve("soh.otr");
         Path expected = bundled.toPath().resolve("soh.otr");
         AssetCopyUtil.prepare(assets, root.toFile(), true);
@@ -24,6 +27,8 @@ public class SetupTest {
         AssetCopyUtil.prepare(assets, root.toFile(), true);
         assert Files.mismatch(otr, expected) == -1;
         for (String file : preserved) assert Files.readString(root.resolve(file)).equals("keep");
+        assert Files.readString(shared.resolve("SOH")).equals("original");
+        assert Files.readString(shared.resolve("SOH-Microfone")).equals("blocked");
         try {
             AssetCopyUtil.prepare(assets, otr.toFile(), true);
             throw new AssertionError("Invalid destination accepted");

@@ -115,8 +115,9 @@ enum class ButtonId : int {
 };
 
 #ifdef __ANDROID__
-const char* javaRomPath = NULL;
-bool fileDialogOpen = false;
+#include <atomic>
+static std::string javaRomPath;
+static std::atomic<bool> fileDialogOpen{false};
 
 //function to be called from C
 void openFilePickerFromC(JNIEnv* env, jobject javaObject) {
@@ -126,11 +127,12 @@ void openFilePickerFromC(JNIEnv* env, jobject javaObject) {
     env->CallVoidMethod(javaObject, openFilePickerMethod);
 }
 // Define the native method to handle the selected file path
-extern "C" void JNICALL Java_com_dishii_soh_MainActivity_nativeHandleSelectedFile(JNIEnv* env, jobject obj, jstring filePath) {
-    const char* filePathStr = env->GetStringUTFChars(filePath, 0);
-    javaRomPath = strdup(filePathStr); // save filepath to string
+extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_nativeHandleSelectedFile(
+    JNIEnv* env, jobject obj, jstring filePath) {
+    const char* value = filePath ? env->GetStringUTFChars(filePath, nullptr) : nullptr;
+    javaRomPath = value ? value : "";
+    if (value) env->ReleaseStringUTFChars(filePath, value);
     fileDialogOpen = false;
-    env->ReleaseStringUTFChars(filePath, filePathStr);
 }
 
 #endif
@@ -373,25 +375,11 @@ bool Extractor::GetRomPathFromBox() {
 #elif defined(__ANDROID__)
     JNIEnv* javaEnv = (JNIEnv*)SDL_AndroidGetJNIEnv();
     jobject javaObject = (jobject)SDL_AndroidGetActivity();
-    std::vector<std::string> selection;
     openFilePickerFromC(javaEnv, javaObject);
-    while(fileDialogOpen){
-        //Do nothing until a file is chosen
-        SDL_Delay(250);
-    }
-    SDL_Log("%s",javaRomPath);
-    selection.push_back(javaRomPath);
-
-    if (selection.empty()) {
-        return false;
-    }
-
-    mCurrentRomPath = selection[0];
-
-    if (javaRomPath) {
-        free((void*)javaRomPath);
-        javaRomPath = NULL;
-    }
+    javaEnv->DeleteLocalRef(javaObject);
+    while (fileDialogOpen) SDL_Delay(100);
+    if (javaRomPath.empty()) return false;
+    mCurrentRomPath = javaRomPath;
 
 #else
     auto selection = pfd::open_file("Select a file", mSearchPath, { "N64 Roms", "*.z64 *.n64 *.v64" }).result();

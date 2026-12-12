@@ -7,8 +7,6 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
-import android.os.Environment;
-import android.provider.Settings;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -18,9 +16,6 @@ import java.io.FileOutputStream;
 
 import android.Manifest;
 import android.content.pm.PackageManager;
-import androidx.core.app.ActivityCompat;
-import androidx.core.content.ContextCompat;
-import android.os.Build;
 import android.view.WindowManager;
 import android.widget.Toast;
 
@@ -49,13 +44,6 @@ public class MainActivity extends SDLActivity{
         if (requestCode == 2297) {
             if (results.length == 0 || results[0] != PackageManager.PERMISSION_GRANTED) {
                 Toast.makeText(this, "Microfone desativado. Use os controles do jogo.", Toast.LENGTH_LONG).show();
-            }
-        } else if (requestCode == STORAGE_PERMISSION_REQUEST_CODE) {
-            if (hasStoragePermission()) {
-                checkAndSetupFiles();
-            } else {
-                Toast.makeText(this, "Permissão de arquivos necessária.", Toast.LENGTH_LONG).show();
-                finish();
             }
         } else {
             super.onRequestPermissionsResult(requestCode, permissions, results);
@@ -109,8 +97,7 @@ public class MainActivity extends SDLActivity{
         if (mBrokenLibraries) return;
         setupControllerOverlay();
         attachController();
-        if (hasStoragePermission()) checkAndSetupFiles();
-        else requestStoragePermission();
+        checkAndSetupFiles();
     }
 
     @Override
@@ -118,57 +105,25 @@ public class MainActivity extends SDLActivity{
         return filesReady;
     }
 
-    // Check if storage permission is granted
-    private boolean hasStoragePermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            // Android 11 and above
-            return Environment.isExternalStorageManager();
-        } else {
-            // Android 10 and below
-            return ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE)
-                    == PackageManager.PERMISSION_GRANTED &&
-                    ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                            == PackageManager.PERMISSION_GRANTED;
-        }
-    }
-
-    private static final int STORAGE_PERMISSION_REQUEST_CODE = 2296;
     private static final int FILE_PICKER_REQUEST_CODE = 0;
 
-    private void requestStoragePermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            // Android 11+ → MANAGE_EXTERNAL_STORAGE
-            if (!Environment.isExternalStorageManager()) {
-                Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
-                intent.setData(Uri.parse("package:" + getPackageName()));
-                startActivityForResult(intent, STORAGE_PERMISSION_REQUEST_CODE);
-            } else {
-                // Already granted
-                checkAndSetupFiles();
-            }
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            // Android 6–10 → request READ/WRITE at runtime
-            ActivityCompat.requestPermissions(this,
-                    new String[]{
-                            Manifest.permission.READ_EXTERNAL_STORAGE,
-                            Manifest.permission.WRITE_EXTERNAL_STORAGE
-                    },
-                    STORAGE_PERMISSION_REQUEST_CODE);
-        } else {
-            // Below Android 6 → permissions granted at install time
-            checkAndSetupFiles();
-        }
+    // SDL_AndroidGetExternalStoragePath calls this same Android API.
+    private File gameDirectory() throws IOException {
+        File dir = getExternalFilesDir(null);
+        if (dir == null) throw new IOException("Armazenamento do aplicativo indisponível.");
+        return dir;
     }
 
     private void checkAndSetupFiles() {
         if (preparing || filesReady) return;
         preparing = true;
-        File root = new File(Environment.getExternalStorageDirectory(), "SOH-Microfone");
-        boolean refresh = preferences.getInt("installedAssets", -1) != BuildConfig.VERSION_CODE
-                || !new File(root, "assets/extractor").isDirectory();
-        if (refresh) Toast.makeText(this, "Preparando arquivos do jogo…", Toast.LENGTH_LONG).show();
         new Thread(() -> {
             try {
+                File root = gameDirectory();
+                boolean refresh = preferences.getInt("installedAssets", -1) != BuildConfig.VERSION_CODE
+                        || !new File(root, "assets/extractor").isDirectory();
+                if (refresh) runOnUiThread(() -> Toast.makeText(this,
+                        "Preparando arquivos do jogo…", Toast.LENGTH_LONG).show());
                 AssetCopyUtil.prepare(getAssets(), root, refresh);
                 runOnUiThread(() -> {
                     if (isDestroyed() || isFinishing() || mSingleton != this) return;
@@ -184,7 +139,7 @@ public class MainActivity extends SDLActivity{
                     preparing = false;
                     new AlertDialog.Builder(this)
                         .setTitle("Não foi possível preparar SOH-Microfone")
-                        .setMessage("Verifique o acesso aos arquivos e o espaço livre.\n" + error.getMessage())
+                        .setMessage("Verifique se há espaço livre no aparelho.\n" + error.getMessage())
                         .setPositiveButton("Tentar novamente", (dialog, which) -> checkAndSetupFiles())
                         .setNegativeButton("Fechar", (dialog, which) -> finish())
                         .setCancelable(false).show();
@@ -199,60 +154,41 @@ public class MainActivity extends SDLActivity{
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
 
-        if (requestCode == FILE_PICKER_REQUEST_CODE && resultCode == RESULT_OK && data != null) {
-            // Handle file selection
-            Uri selectedFileUri = data.getData();
-            String fileName = "OOT.z64";
-
-            File destinationDirectory = new File(Environment.getExternalStorageDirectory(), "SOH-Microfone");
-            File destinationFile = new File(destinationDirectory, fileName);
-
-            if (destinationDirectory != null && selectedFileUri != null) {
-                try {
-                    InputStream in = getContentResolver().openInputStream(selectedFileUri);
-                    OutputStream out = new FileOutputStream(destinationFile);
-
-                    byte[] buffer = new byte[4096];
-                    int bytesRead;
-                    while ((bytesRead = in.read(buffer)) != -1) {
-                        out.write(buffer, 0, bytesRead);
-                    }
-
-                    in.close();
-                    out.close();
-                } catch (IOException e) {
-                    e.printStackTrace();
-                }
-            }
-
-            // Now pass the path of the file in the new folder
-            nativeHandleSelectedFile(destinationFile.getPath());
-
-        } else if (requestCode == STORAGE_PERMISSION_REQUEST_CODE) {
-            // Handle MANAGE_EXTERNAL_STORAGE result
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                if (Environment.isExternalStorageManager()) {
-                    checkAndSetupFiles();
-                } else {
-                    Toast.makeText(this, "Storage permission is required to access files.", Toast.LENGTH_LONG).show();
-                }
-            }
+        if (requestCode != FILE_PICKER_REQUEST_CODE) return;
+        Uri uri = resultCode == RESULT_OK && data != null ? data.getData() : null;
+        if (uri == null) {
+            nativeHandleSelectedFile(null);
+            return;
         }
+        new Thread(() -> {
+            try {
+                File root = gameDirectory();
+                File target = new File(root, "OOT.z64");
+                File tmp = new File(root, "OOT.z64.importing");
+                try (InputStream in = getContentResolver().openInputStream(uri);
+                     OutputStream out = new FileOutputStream(tmp)) {
+                    if (in == null) throw new IOException("Não foi possível abrir a ROM.");
+                    byte[] buffer = new byte[65536];
+                    int n;
+                    while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+                }
+                if (!tmp.renameTo(target)) throw new IOException("Não foi possível salvar a ROM.");
+                nativeHandleSelectedFile(target.getAbsolutePath());
+            } catch (IOException | SecurityException error) {
+                Log.e("SoH", "Erro ao importar ROM", error);
+                runOnUiThread(() -> Toast.makeText(this, "Falha ao importar a ROM.", Toast.LENGTH_LONG).show());
+                nativeHandleSelectedFile(null);
+            }
+        }, "SoH-Import").start();
     }
 
     public void openFilePicker() {
-        // Create an Intent to open the file picker dialog
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        intent.setType("*/*");
-
-        // Start the file picker dialog
-        startActivityForResult(intent, 0);
-    }
-
-    // Check if external storage is available and writable
-    private boolean isExternalStorageWritable() {
-        String state = Environment.getExternalStorageState();
-        return Environment.MEDIA_MOUNTED.equals(state);
+        runOnUiThread(() -> {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            startActivityForResult(intent, FILE_PICKER_REQUEST_CODE);
+        });
     }
 
     public native void attachController();
