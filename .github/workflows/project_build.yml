@@ -34,11 +34,28 @@ jobs:
       - name: Test recognition and Android replay
         run: bash mic/test.sh
 
-      - name: Setup and build the project
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build ARM64 release
         run: |
-          cd docker
-          make setup
-          make build_release
+          sdkmanager "platforms;android-31" "build-tools;35.0.0" "ndk;26.0.10792818"
+          python3 -m venv "$RUNNER_TEMP/cmake"
+          source "$RUNNER_TEMP/cmake/bin/activate"
+          pip install cmake==3.31.5
+          export PATH="$(python -c 'import cmake; print(cmake.CMAKE_BIN_DIR)'):$PATH"
+          cmake --version
+          cd Android
+          ./gradlew --no-daemon --max-workers=2 assembleRelease
+
+      - name: Verify APK
+        run: |
+          apk=(Android/app/build/outputs/apk/release/*.apk)
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify "${apk[0]}"
+          python3 mic/check-apk.py "${apk[0]}" "$tools/aapt"
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4

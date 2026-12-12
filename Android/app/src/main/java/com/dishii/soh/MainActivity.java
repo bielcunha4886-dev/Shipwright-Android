@@ -44,6 +44,24 @@ public class MainActivity extends SDLActivity{
     private static final CountDownLatch setupLatch = new CountDownLatch(1);
     private volatile Thread microphone;
     private boolean askedForAudio;
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        if (requestCode == 2297) {
+            if (results.length == 0 || results[0] != PackageManager.PERMISSION_GRANTED) {
+                Toast.makeText(this, "Microfone desativado. Use os controles do jogo.", Toast.LENGTH_LONG).show();
+            }
+        } else if (requestCode == STORAGE_PERMISSION_REQUEST_CODE) {
+            if (hasStoragePermission()) {
+                doVersionCheck();
+                checkAndSetupFiles();
+            } else {
+                Toast.makeText(this, "Permissão de arquivos necessária.", Toast.LENGTH_LONG).show();
+                finish();
+            }
+        } else {
+            super.onRequestPermissionsResult(requestCode, permissions, results);
+        }
+    }
 
     @Override
     protected void onResume() {
