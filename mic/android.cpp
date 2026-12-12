@@ -1,59 +1,68 @@
 #include <jni.h>
 #include <atomic>
+#include <cmath>
 #include "real_instrument/session.h"
 #include "real_instrument/song_catalog.h"
 
 using namespace real_instrument;
 namespace {
+// 0 = outside ocarina, -1 = controller held, -2 = replay.
+// Positive IDs are multiples of 16 so stale detections cannot enter a new song.
 std::atomic<int> active{0};
 std::atomic<int> pending{0};
-std::atomic<int> generation{0};
 }
 
 extern "C" JNIEXPORT jint JNICALL Java_com_dishii_soh_OcarinaMic_listening(JNIEnv*, jclass) {
     return active.load();
 }
 
-// Only the serialized AudioRecord worker touches the detector.
-extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_OcarinaMic_samples(
-    JNIEnv* env, jclass, jint session, jshortArray pcm, jint count, jlong offset) {
-    if (session != active || count <= 0 || count > 480) return;
+// One serialized recorder worker. Return MIDI pitch, 0 for silence, -100 for
+// no new frame, or -(catalog index + 1) for a complete melody.
+extern "C" JNIEXPORT jint JNICALL Java_com_dishii_soh_OcarinaMic_samples(
+    JNIEnv* env, jclass, jint session, jshortArray pcm, jint count, jlong offset, jint rate, jfloat gain) {
+    if (session < 0 || session != active || count <= 0 || count > 480 ||
+        (rate != 48000 && rate != 44100)) return -100;
     static RecognitionSession detector;
     if (!offset) detector.Start();
     jshort raw[480];
     float audio[480];
     env->GetShortArrayRegion(pcm, 0, count, raw);
-    for (int i = 0; i < count; ++i) audio[i] = raw[i] / 32768.f;
-    auto result = detector.Process(audio, count, 1, 48000, offset / 48000.);
-    if (!result.song) return;
-    int index = 0;
-    for (const auto& song : NativeSongCatalog()) {
-        if (result.song->id == song.id) {
-            pending = session | index;
-            return;
+    for (int i = 0; i < count; ++i) audio[i] = raw[i] * gain / 32768.f;
+    auto result = detector.Process(audio, count, 1, rate, double(offset) / rate);
+    if (result.song) {
+        int index = 0;
+        for (const auto& song : NativeSongCatalog()) {
+            if (result.song->id == song.id) {
+                if (session > 0 && active == session) pending = session | index;
+                detector.Start();
+                return -1 - index;
+            }
+            ++index;
         }
-        ++index;
     }
+    if (!result.hasPitch) return -100;
+    return result.pitch.voiced ? int(std::lround(result.pitch.midiPitch)) : 0;
 }
 
-// Called on the game's audio tick. Return a note index or -1 for release.
 extern "C" int MicNote(int enabled, int manual) {
     static const NativeSongDefinition* song = nullptr;
     static unsigned tick = 0;
-    static bool blocked = false;
+    static int generation = 0;
     if (!enabled || manual) {
-        active = 0;
+        active = enabled ? -1 : 0;
         song = nullptr;
-        blocked = enabled;
+        pending = 0;
         return -1;
     }
-    if (blocked) return -1;
     if (!song) {
-        if (!active) active = generation.fetch_add(16) + 16;
+        if (active <= 0) {
+            generation = (generation & 0x3ffffff0) + 16;
+            active = generation;
+        }
         int match = pending.exchange(0);
         if ((match & ~15) != active) return -1;
         song = &NativeSongCatalog()[match & 15];
-        active = 0;
+        active = -2;
         tick = 0;
     }
     unsigned index = tick / 15;

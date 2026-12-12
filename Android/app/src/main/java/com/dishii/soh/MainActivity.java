@@ -14,7 +14,7 @@ import java.io.OutputStream;
 import java.io.FileOutputStream;
 
 
-import android.Manifest;
+
 import android.content.pm.PackageManager;
 import android.view.WindowManager;
 import android.widget.Toast;
@@ -37,14 +37,13 @@ public class MainActivity extends SDLActivity{
 
     SharedPreferences preferences;
     private boolean filesReady, preparing;
-    private volatile Thread microphone;
-    private boolean askedForAudio;
+    private MicPanel micPanel;
+
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
-        if (requestCode == 2297) {
-            if (results.length == 0 || results[0] != PackageManager.PERMISSION_GRANTED) {
-                Toast.makeText(this, "Microfone desativado. Use os controles do jogo.", Toast.LENGTH_LONG).show();
-            }
+        if (requestCode == MicPanel.REQUEST) {
+            if (micPanel != null) micPanel.permissionResult(results.length > 0 &&
+                    results[0] == PackageManager.PERMISSION_GRANTED);
         } else {
             super.onRequestPermissionsResult(requestCode, permissions, results);
         }
@@ -53,36 +52,12 @@ public class MainActivity extends SDLActivity{
     @Override
     protected void onResume() {
         super.onResume();
-        if (mBrokenLibraries) return;
-        microphone = new Thread(() -> {
-            try {
-                while (Thread.currentThread() == microphone) {
-                    int session = OcarinaMic.listening();
-                    if (session != 0) {
-                        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                            OcarinaMic.capture(session, () -> Thread.currentThread() == microphone);
-                        } else if (!askedForAudio) {
-                            askedForAudio = true;
-                            runOnUiThread(() -> {
-                                if (microphone != null && !isFinishing())
-                                    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 2297);
-                            });
-                        }
-                    }
-                    Thread.sleep(100);
-                }
-            } catch (InterruptedException ignored) {
-                // Activity paused.
-            }
-        }, "OcarinaMic");
-        microphone.start();
+        if (micPanel != null) micPanel.resumePanel();
     }
 
     @Override
     protected void onPause() {
-        Thread worker = microphone;
-        microphone = null;
-        if (worker != null) worker.interrupt();
+        if (micPanel != null) micPanel.pausePanel();
         super.onPause();
     }
 
@@ -97,6 +72,7 @@ public class MainActivity extends SDLActivity{
         if (mBrokenLibraries) return;
         setupControllerOverlay();
         attachController();
+        micPanel = new MicPanel(this);
         checkAndSetupFiles();
     }
 

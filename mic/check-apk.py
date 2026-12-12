@@ -13,7 +13,11 @@ for permission in ("READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "MANAGE_EX
 with zipfile.ZipFile(apk) as archive:
     assert archive.getinfo("assets/soh.otr").file_size > 0
     assert any(name.startswith("assets/assets/extractor/") for name in archive.namelist())
-    assert b"getExternalFilesDir" in archive.read("classes.dex")
+    dex = archive.read("classes.dex")
+    assert b"getExternalFilesDir" in dex
+    assert b"Lcom/dishii/soh/MicPanel;" in dex
+    assert b"Ativar microfone" in dex
+    assert b"Landroid/media/AudioRecord;" in dex
     libs = [name for name in archive.namelist() if name.startswith("lib/") and name.endswith(".so")]
     assert {name.split("/")[1] for name in libs} == {"arm64-v8a"}
     native = b"".join(archive.read(name) for name in libs)
