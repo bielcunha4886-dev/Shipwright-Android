@@ -1,6 +1,6 @@
 # SoH Microfone para Android ARM64
 
-A mic6 usa a base [Waterdish v9.0.2P2](https://github.com/Waterdish/Shipwright-Android/releases/tag/v9.0.2P2), publicada como 9.0.2 dentro do APK. O [port 9.2.3 de please-be-nice](https://github.com/please-be-nice/Shipwright-android/releases/tag/v9.2.3-android.4.3) usa soh.o2r e tem outra base de código. Os dois declaram com.dishii.soh. O SoH Microfone usa com.dishii.soh.microfone.
+A mic7 usa a base [Waterdish v9.0.2P2](https://github.com/Waterdish/Shipwright-Android/releases/tag/v9.0.2P2), publicada como 9.0.2 dentro do APK. O [port 9.2.3 de please-be-nice](https://github.com/please-be-nice/Shipwright-android/releases/tag/v9.2.3-android.4.3) usa soh.o2r e tem outra base de código. Os dois declaram com.dishii.soh. O SoH Microfone usa com.dishii.soh.microfone.
 
 O Android fornece a pasta Android/data/com.dishii.soh.microfone/files/ por getExternalFilesDir(null). O jogo obtém o mesmo caminho pelo SDL. Escolha sua própria ROM compatível pelo seletor do Android. O app não pede acesso geral aos arquivos e não migra dados das pastas SOH ou SOH-Microfone. A desinstalação ou a limpeza dos dados do app pode apagar os saves dessa variante. O Android pode restringir o acesso de gerenciadores de arquivos a essa pasta.
 
@@ -18,8 +18,8 @@ A versão experimental não inclui o diálogo do Windows para frases ambíguas. 
 
 Arquivos em src, include e tests copiados de [fabricioply/ocarina-oot-n64](https://github.com/fabricioply/ocarina-oot-n64/tree/765de3411945ed4959d4c2acc12d09746315bf99/shared/real_instrument), GPLv3, licença em LICENSE. A integração Android é experimental. Execute bash mic/test.sh no Linux com g++ e JDK. O teste de integração simula a leitura JNI de áudio sintético e verifica as notas enviadas ao jogo.
 
-## Redução de eco na mic6
+## Silêncio automático na mic7
 
-Ative o microfone ao abrir a ocarina e espere um segundo antes de tocar. A mic6 tenta ativar o cancelamento de eco do Android quando disponível. Também compara a entrada com uma cópia recente do áudio do jogo em memória para estimar o atraso e subtrair o eco antes de reconhecer as notas. O volume de saída e as regras de reconhecimento da mic5 permanecem iguais. O medidor mostra o nível antes do filtro do jogo.
+Equipe a ocarina e toque em Ativar microfone. Assim que a captura entregar áudio, o jogo envia silêncio aos alto-falantes. Espere o som parar antes de tocar. Pausas entre notas mantêm o silêncio. O reconhecimento encerra a escuta e libera a saída antes de Link repetir a música. Para tocar outra, ative o microfone novamente.
 
-O filtro pode deixar passar reflexos, sons distorcidos pelo alto-falante e ruídos externos. Se a trilha e o instrumento sustentarem a mesma nota, parte do instrumento também pode ser atenuada.
+Desligar a captura, guardar a ocarina ou usar os botões de nota também libera o áudio. O volume do aparelho e as configurações do jogo ficam intactos. A mic7 substitui a subtração de eco da mic6 pelo silêncio na saída e mantém o efeito opcional do Android.

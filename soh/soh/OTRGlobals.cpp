@@ -540,7 +540,7 @@ extern "C" void OTRMessage_Init();
 extern "C" void AudioMgr_CreateNextAudioBuffer(s16* samples, u32 num_samples);
 extern "C" void AudioPlayer_Play(const uint8_t* buf, uint32_t len);
 #ifdef __ANDROID__
-extern "C" void MicGameOutput(const int16_t* stereo, int frames);
+extern "C" void MicGameOutput(int16_t* stereo, int frames);
 #endif
 extern "C" int AudioPlayer_Buffered(void);
 extern "C" int AudioPlayer_GetDesiredBuffered(void);

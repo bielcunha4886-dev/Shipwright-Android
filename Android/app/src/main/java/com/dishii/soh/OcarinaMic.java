@@ -9,6 +9,7 @@ import android.util.Log;
 
 final class OcarinaMic extends Thread {
     static native int listening();
+    private static native void captureEnded();
     private static native int samples(int session, short[] pcm, int count, long offset, int rate, float gain);
 
     interface Listener {
@@ -128,11 +129,13 @@ final class OcarinaMic extends Thread {
                             now - lastSignal > 700 ? "Sem sinal do microfone" :
                             (session == 0 ? "Teste · " : "Ouvindo · ") + rateLabel;
                     listener.update(this, status, peak, pitch, song, false);
+                    if (song >= 0 && session > 0) return;
                     peak = 0;
                     nextUi = now + 65;
                 }
             }
         } finally {
+            captureEnded();
             try {
                 if (recorder.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) recorder.stop();
             } finally {

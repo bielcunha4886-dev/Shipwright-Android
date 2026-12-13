@@ -181,7 +181,7 @@ final class MicPanel extends LinearLayout implements OcarinaMic.Listener {
                 noteUntil = now + 240;
             } else if (now > noteUntil) note.setText("—");
             if (song >= 0 && song < SONGS.length) {
-                status.setText("♪ " + SONGS[song]);
+                stop("♪ " + SONGS[song]);
                 songUntil = now + 2800;
             } else if (now >= songUntil) status.setText(message);
         });
