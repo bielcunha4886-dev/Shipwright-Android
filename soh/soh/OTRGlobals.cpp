@@ -539,6 +539,9 @@ uint32_t OTRGlobals::GetInterpolationFPS() {
 extern "C" void OTRMessage_Init();
 extern "C" void AudioMgr_CreateNextAudioBuffer(s16* samples, u32 num_samples);
 extern "C" void AudioPlayer_Play(const uint8_t* buf, uint32_t len);
+#ifdef __ANDROID__
+extern "C" void MicGameOutput(const int16_t* stereo, int frames);
+#endif
 extern "C" int AudioPlayer_Buffered(void);
 extern "C" int AudioPlayer_GetDesiredBuffered(void);
 std::unordered_map<std::string, ExtensionEntry> ExtensionCache;
@@ -582,6 +585,9 @@ void OTRAudio_Thread() {
                                            num_audio_samples);
         }
 
+#ifdef __ANDROID__
+        MicGameOutput(audio_buffer, num_audio_samples * AUDIO_FRAMES_PER_UPDATE);
+#endif
         AudioPlayer_Play((u8*)audio_buffer,
                          num_audio_samples * (sizeof(int16_t) * NUM_AUDIO_CHANNELS * AUDIO_FRAMES_PER_UPDATE));
 

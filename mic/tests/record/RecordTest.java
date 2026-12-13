@@ -25,6 +25,7 @@ public class RecordTest {
             worker.join(10000);
             assert !worker.isAlive();
             assert AudioRecord.opened == AudioRecord.released;
+            assert android.media.audiofx.AcousticEchoCanceler.attached == android.media.audiofx.AcousticEchoCanceler.released;
             if (mode.equals("normal") || mode.equals("fallback") || mode.equals("switch")) {
                 assert observed[0] > 0 && observed[1] == 1 && observed[2] == 0 : mode;
                 if (mode.equals("fallback")) assert AudioRecord.lastRate == 44100;

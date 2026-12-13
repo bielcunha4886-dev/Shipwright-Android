@@ -14,6 +14,7 @@ public class AudioRecord {
         lastRate = rate;
         lastSource = source;
     }
+    public int getAudioSessionId() { return 42; }
     public int getState() { return mode.equals("fallback") && lastRate == 48000 ? 0 : 1; }
     public void startRecording() {
         if (mode.equals("denied")) throw new SecurityException();

@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <atomic>
+#include "game_echo.h"
 #include <cmath>
 #include "real_instrument/session.h"
 #include "real_instrument/song_catalog.h"
@@ -8,8 +9,13 @@ using namespace real_instrument;
 namespace {
 // 0 = outside ocarina, -1 = controller held, -2 = replay.
 // Positive IDs are multiples of 16 so stale detections cannot enter a new song.
+ocarina::GameOutput gameOutput;
 std::atomic<int> active{0};
 std::atomic<int> pending{0};
+}
+
+extern "C" void MicGameOutput(const int16_t* stereo, int frames) {
+    gameOutput.write(stereo, frames);
 }
 
 extern "C" JNIEXPORT jint JNICALL Java_com_dishii_soh_OcarinaMic_listening(JNIEnv*, jclass) {
@@ -23,11 +29,13 @@ extern "C" JNIEXPORT jint JNICALL Java_com_dishii_soh_OcarinaMic_samples(
     if (session < 0 || session != active || count <= 0 || count > 480 ||
         (rate != 48000 && rate != 44100)) return -100;
     static RecognitionSession detector;
-    if (!offset) detector.Start();
+    static ocarina::EchoFilter echo;
+    if (!offset) { detector.Start(); echo.reset(); }
     jshort raw[480];
     float audio[480];
     env->GetShortArrayRegion(pcm, 0, count, raw);
     for (int i = 0; i < count; ++i) audio[i] = raw[i] * gain / 32768.f;
+    echo.process(gameOutput, audio, count, rate);
     auto result = detector.Process(audio, count, 1, rate, double(offset) / rate);
     if (result.song) {
         int index = 0;

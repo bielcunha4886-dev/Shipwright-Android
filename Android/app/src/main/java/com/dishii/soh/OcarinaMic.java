@@ -2,6 +2,7 @@ package com.dishii.soh;
 
 import android.media.AudioFormat;
 import android.media.AudioRecord;
+import android.media.audiofx.AcousticEchoCanceler;
 import android.media.MediaRecorder;
 import android.os.SystemClock;
 import android.util.Log;
@@ -54,16 +55,44 @@ final class OcarinaMic extends Thread {
         }
     }
 
+    // Use the platform effect when available without switching to call mode,
+    // forcing a new audio route or changing playback volume.
+    private static AcousticEchoCanceler attachEchoControl(AudioRecord recorder) {
+        AcousticEchoCanceler effect = null;
+        try {
+            if (!AcousticEchoCanceler.isAvailable()) return null;
+            effect = AcousticEchoCanceler.create(recorder.getAudioSessionId());
+            if (effect == null) return null;
+            if (!effect.getEnabled()) effect.setEnabled(true);
+            if (effect.getEnabled()) return effect;
+        } catch (RuntimeException unavailable) {
+            Log.w("OcarinaMic", "Usando apenas o filtro do jogo", unavailable);
+        }
+        releaseEchoControl(effect);
+        return null;
+    }
+
+    private static void releaseEchoControl(AcousticEchoCanceler effect) {
+        if (effect == null) return;
+        try {
+            effect.release();
+        } catch (RuntimeException error) {
+            Log.w("OcarinaMic", "Falha ao encerrar efeito de áudio", error);
+        }
+    }
+
     private void capture(int rate, int input) throws InterruptedException {
         int channel = AudioFormat.CHANNEL_IN_MONO;
         int format = AudioFormat.ENCODING_PCM_16BIT;
         int min = AudioRecord.getMinBufferSize(rate, channel, format);
         if (min <= 0) throw new IllegalStateException("Formato de áudio indisponível");
         AudioRecord recorder = new AudioRecord(input, rate, channel, format, Math.max(min * 2, rate / 4));
+        AcousticEchoCanceler effect = null;
         try {
             if (cancelled) return;
             if (recorder.getState() != AudioRecord.STATE_INITIALIZED)
                 throw new IllegalStateException("Entrada de áudio indisponível");
+            effect = attachEchoControl(recorder);
             recorder.startRecording();
             if (recorder.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING)
                 throw new IllegalStateException("Microfone ocupado ou bloqueado");
@@ -107,6 +136,7 @@ final class OcarinaMic extends Thread {
             try {
                 if (recorder.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) recorder.stop();
             } finally {
+                releaseEchoControl(effect);
                 recorder.release();
             }
         }
