@@ -114,7 +114,7 @@ public class MainActivity extends SDLActivity{
                     if (isDestroyed() || isFinishing()) return;
                     preparing = false;
                     new AlertDialog.Builder(this)
-                        .setTitle("Não foi possível preparar SOH-Microfone")
+                        .setTitle("Não foi possível preparar Zelda Ocarina of Time")
                         .setMessage("Verifique se há espaço livre no aparelho.\n" + error.getMessage())
                         .setPositiveButton("Tentar novamente", (dialog, which) -> checkAndSetupFiles())
                         .setNegativeButton("Fechar", (dialog, which) -> finish())
